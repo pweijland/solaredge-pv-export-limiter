@@ -46,7 +46,7 @@ DEFAULT_SETPOINT_WIDE_W: Final = 200
 DEFAULT_SETPOINT_MANUAL_W: Final = 50
 
 MIN_SETPOINT_W: Final = 0
-MAX_SETPOINT_W: Final = 1000
+MAX_SETPOINT_W: Final = 4000
 
 # ─── Event triggers ───────────────────────────────────────────────────────
 EVENT_EXPORT_THRESHOLD_W: Final = 200
