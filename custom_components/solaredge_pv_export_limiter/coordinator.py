@@ -92,6 +92,12 @@ F310_ENTITY_ID = (
 F310_REFRESH_FACTOR = 0.5
 # <<< F310/F322 refresh addition
 
+# >>> F312 fallback addition
+# Home Assistant entity exposing SolarEdge register F312 (Fallback Power Limit).
+F312_ENTITY_ID = (
+    "number.zonnepanelen_solaredge_i1_enhanced_dynamic_power_control_fallback_active_power_limit"
+)
+# <<< F312 fallback addition
 
 @dataclass
 class PVLimiterState:
@@ -503,9 +509,20 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
                     self._mode = Mode.NORMAL
 
     async def _handle_sensor_loss(self) -> None:
-        """Sensor unavailable beyond grace period — reset to 100%."""
-        if self._last_write_pct != 100.0:
-            await self._write_limit(100.0, force=True)
+        """Sensor unavailable beyond grace period — reset to F312 fallback limit."""
+        # >>> F312 fallback addition
+        fallback_pct = self._read_float(F312_ENTITY_ID)
+        if fallback_pct is None:
+            fallback_pct = 100.0
+            fallback_source = "default, F312 unavailable"
+        else:
+            fallback_source = "F312 fallback"
+
+        fallback_pct = clamp_pct(fallback_pct)
+        # <<< F312 fallback addition
+
+        if self._last_write_pct != fallback_pct:
+            await self._write_limit(fallback_pct, force=True)
             if self._notify_target:
                 self.hass.async_create_task(
                     self.hass.services.async_call(
@@ -515,7 +532,8 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
                             "title": "Solaredge PV Export Limiter — sensor loss",
                             "message": (
                                 "One of the configured power sensors has been "
-                                "unavailable for too long. Limit reset to 100%."
+                                f"unavailable for too long. Limit reset to "
+                                f"{fallback_pct:.1f}% ({fallback_source})."
                             ),
                         },
                         blocking=False,
