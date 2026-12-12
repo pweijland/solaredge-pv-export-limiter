@@ -82,6 +82,16 @@ _LOGGER = logging.getLogger(__name__)
 
 PRICE_NEGATIVE_DEBOUNCE_S = 60
 
+# >>> F310/F322 refresh addition
+# Home Assistant entity exposing SolarEdge Modbus register F310
+# (Enhanced Dynamic Power Control Command Timeout).
+F310_ENTITY_ID = (
+    "number.zonnepanelen_solaredge_i1_enhanced_dynamic_power_control_command_timeout"
+)
+# Refresh F322 after half the F310 timeout, leaving a safety margin.
+F310_REFRESH_FACTOR = 0.5
+# <<< F310/F322 refresh addition
+
 
 @dataclass
 class PVLimiterState:
@@ -172,6 +182,8 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         self._enabled: bool = bool(merged.get(CONF_ENABLED_AT_START, True))
         self._last_write_pct: float | None = None
         self._last_write_at: float | None = None
+        # >>> F310/F322 refresh addition
+        self._f310_invalid_logged = False
         self._anomaly_flag = TimedFlag(duration_s=ANOMALY_DURATION_S)
         self._voltage_warning_active = False
         self._voltage_warning_flag = TimedFlag(duration_s=VOLTAGE_PROTECTION_DURATION_S)
@@ -514,12 +526,32 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         target_pct = clamp_pct(target_pct)
         current_pct = self._read_float(self._inverter_limit)
 
-        if (
-            not force
-            and current_pct is not None
-            and not should_write(target_pct, current_pct, self._hysteresis_pct)
-        ):
-            return
+        # >>> F310/F322 refresh addition
+        refresh_interval_s = self._get_f310_refresh_interval()
+        refresh_due = (
+            refresh_interval_s is not None
+            and (
+                self._last_write_at is None
+                or time.monotonic() - self._last_write_at >= refresh_interval_s
+            )
+        )
+
+        normal_write_due = (
+            force
+            or current_pct is None
+            or should_write(target_pct, current_pct, self._hysteresis_pct)
+        )
+
+        if not force and not normal_write_due:
+            if not refresh_due:
+                return
+            # A refresh must repeat the last successfully commanded F322 value;
+            # it must not turn a sub-hysteresis target change into a new command.
+            if self._last_write_pct is not None:
+                target_pct = self._last_write_pct
+            elif current_pct is not None:
+                target_pct = current_pct
+            # <<< F310/F322 refresh addition
 
         try:
             await self.hass.services.async_call(
@@ -536,6 +568,25 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
             return
         self._last_write_pct = round(target_pct, 1)
         self._last_write_at = time.monotonic()
+
+    # >>> F310/F322 refresh addition
+    def _get_f310_refresh_interval(self) -> float | None:
+        """Return half the F310 command-timeout as the F322 refresh interval."""
+        timeout_s = self._read_float(F310_ENTITY_ID)
+
+        if timeout_s is None or timeout_s <= 0:
+            if not self._f310_invalid_logged:
+                _LOGGER.warning(
+                    "F310 timeout entity %s is unavailable or invalid; "
+                    "periodic F322 refresh is disabled until F310 is valid",
+                    F310_ENTITY_ID,
+                )
+                self._f310_invalid_logged = True
+            return None
+
+        self._f310_invalid_logged = False
+        return timeout_s * F310_REFRESH_FACTOR
+    # <<< F310/F322 refresh addition
 
     def _snapshot(
         self,
