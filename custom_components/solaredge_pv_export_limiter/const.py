@@ -54,9 +54,11 @@ EVENT_IMPORT_THRESHOLD_W: Final = 500
 EVENT_DEBOUNCE_S: Final = 3
 
 # ─── Anomaly detection ────────────────────────────────────────────────────
-ANOMALY_EXPORT_THRESHOLD_W: Final = 300
+# >>> NIEUW: extra ruimte voor meetverschillen en regelreacties
+#ANOMALY_EXPORT_THRESHOLD_W: Final = 300
 ANOMALY_DURATION_S: Final = 60
-ANOMALY_PV_MIN_W: Final = 500  # only consider it anomaly if PV is producing
+ANOMALY_MARGIN_W: Final = 200
+#ANOMALY_PV_MIN_W: Final = 500  # only consider it anomaly if PV is producing
 
 # ─── Voltage protection ───────────────────────────────────────────────────
 DEFAULT_VOLTAGE_WARNING_V: Final = 250.0

@@ -31,8 +31,11 @@ from .calc import (
 )
 from .const import (
     ANOMALY_DURATION_S,
-    ANOMALY_EXPORT_THRESHOLD_W,
-    ANOMALY_PV_MIN_W,
+    # >>> NIEUW: dynamische anomaliedrempel met instelbare marge
+#    ANOMALY_EXPORT_THRESHOLD_W,
+#    ANOMALY_PV_MIN_W,
+    ANOMALY_MARGIN_W,
+    # <<< NIEUW
     CONF_ENABLED_AT_START,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -98,6 +101,12 @@ F312_ENTITY_ID = (
     "number.zonnepanelen_solaredge_i1_enhanced_dynamic_power_control_fallback_active_power_limit"
 )
 # <<< F312 fallback addition
+
+# >>> NIEUW: vermogen van de ongecontroleerde AEG-omvormer
+AEG_POWER_ENTITY_ID = (
+    "sensor.zonnepanelen_fp4all_192_168_178_71_pv_2800_0434_power"
+)
+# <<< NIEUW
 
 @dataclass
 class PVLimiterState:
@@ -349,6 +358,15 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         imp_smooth = self._smoothing.push("imp", imp_raw or 0)
         exp_smooth = self._smoothing.push("exp", exp_raw or 0)
 
+        # >>> NIEUW: lees en strijk de productie van de niet-regelbare AEG-omvormer glad.
+        # Deze sensor is alleen nodig voor anomaliedetectie; bij sensoruitval blijft
+        # de normale regeling gewoon functioneren.
+        aeg_raw = self._read_power(AEG_POWER_ENTITY_ID)
+        aeg_smooth = (
+            self._smoothing.push("aeg", aeg_raw) if aeg_raw is not None else None
+        )
+        # <<< NIEUW
+
         # Tariff-driven mode override
         if self._tariff_enabled and tariff_price is not None:
             await self._maybe_switch_mode_for_tariff(tariff_price, now)
@@ -416,8 +434,19 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
 
         await self._write_limit(target_pct)
 
-        # Anomaly detection (only meaningful when limiter is enabled)
-        anomaly = self._evaluate_anomaly(export_w=exp_smooth, pv_w=pv_smooth, now=now)
+        # >>> GEWIJZIGD: anomaliedetectie vergelijkt export met setpoint + AEG-productie + marge.
+        # compute_target_w() telt het huishoudelijk verbruik al bij het setpoint op.
+
+#        # Anomaly detection (only meaningful when limiter is enabled)
+#        anomaly = self._evaluate_anomaly(export_w=exp_smooth, pv_w=pv_smooth, now=now)
+
+        anomaly = self._evaluate_anomaly(
+            export_w=exp_smooth,
+            aeg_w=aeg_smooth,
+            export_limit_w=float(setpoint),
+            now=now,
+        )
+        # <<< GEWIJZIGD
 
         return self._snapshot(
             status=status,
@@ -452,10 +481,35 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         unit = state.attributes.get("unit_of_measurement")
         return to_watts(value, unit)
 
-    def _evaluate_anomaly(self, *, export_w: float, pv_w: float, now: float) -> bool:
-        condition = (
-            export_w > ANOMALY_EXPORT_THRESHOLD_W and pv_w > ANOMALY_PV_MIN_W and self._enabled
-        )
+    # >>> GEWIJZIGD: dynamische anomaliedetectie met de ongecontroleerde AEG-productie.
+    def _evaluate_anomaly(
+        self,
+        *,
+        export_w: float,
+        aeg_w: float | None,
+        export_limit_w: float,
+        now: float,
+    ) -> bool:
+        # Zonder geldige AEG-meting kunnen we de verwachte export niet betrouwbaar
+        # bepalen. Onderdruk daarom alleen de anomaliedetectie; de regeling loopt door.
+        if aeg_w is None:
+            condition = False
+            threshold_w = 0.0
+        else:
+            # >>> GEWIJZIGD: DIT IS DE NIEUWE DYNAMISCHE DREMPELBEREKENING.
+            # Exportsetpoint + actuele AEG-productie + 200 W meet-/regelmarge.
+            threshold_w = (
+                max(0.0, export_limit_w)
+                + max(0.0, aeg_w)
+                + ANOMALY_MARGIN_W
+            )
+            # <<< GEWIJZIGD
+
+            # >>> GEWIJZIGD: toets de gemeten export aan de berekende drempel.
+            condition = export_w > threshold_w and self._enabled
+            # <<< GEWIJZIGD
+
+        # De bestaande TimedFlag houdt de afwijking 60 seconden onafgebroken vast.
         active = self._anomaly_flag.update(condition, now)
         if active and not self._notified_anomaly and self._notify_target:
             self._notified_anomaly = True
@@ -466,8 +520,9 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
                     {
                         "title": "Solaredge PV Export Limiter — anomaly",
                         "message": (
-                            f"Grid export {export_w:.0f} W exceeds threshold "
-                            f"for {ANOMALY_DURATION_S}s while limiter is active."
+                            f"Grid export {export_w:.0f} W exceeds dynamic threshold "
+                            f"{threshold_w:.0f} W for {ANOMALY_DURATION_S}s "
+                            "while limiter is active."
                         ),
                     },
                     blocking=False,
@@ -476,6 +531,7 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         if not active:
             self._notified_anomaly = False
         return active
+    # <<< GEWIJZIGD
 
     def _evaluate_voltage_warning(self, voltage: float | None, now: float) -> bool:
         if not self._voltage_protection_enabled or voltage is None:
