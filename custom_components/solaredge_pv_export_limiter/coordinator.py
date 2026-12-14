@@ -423,7 +423,8 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         )
         if setpoint is None:
             setpoint = self._setpoint_normal
-        target_w = compute_target_w(load_w, setpoint)
+#        target_w = compute_target_w(load_w, setpoint)
+        target_w = min(compute_target_w(load_w, setpoint), self._nominal_w)
         target_pct = compute_target_pct(target_w, self._nominal_w)
 
         if voltage_warning:
