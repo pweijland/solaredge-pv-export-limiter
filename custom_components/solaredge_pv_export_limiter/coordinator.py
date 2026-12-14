@@ -187,8 +187,11 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
             merged.get(CONF_VOLTAGE_RECOVERY_V, DEFAULT_VOLTAGE_RECOVERY_V)
         )
 
-        # Tariff
-        self._tariff_enabled = bool(merged.get(CONF_TARIFF_ENABLED, False))
+        # >>> WIJZIGING: tariff awareness requires a configured price sensor.
+        self._tariff_enabled = bool(merged.get(CONF_TARIFF_ENABLED, False)) and bool(
+            self._tariff_price
+        )
+        # <<< EINDE WIJZIGING
         self._tariff_negative_threshold = float(merged.get(CONF_TARIFF_NEGATIVE_THRESHOLD, 0.0))
         self._tariff_high_threshold = float(merged.get(CONF_TARIFF_HIGH_THRESHOLD, 0.30))
 
@@ -367,9 +370,11 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         )
         # <<< NIEUW
 
-        # Tariff-driven mode override
-        if self._tariff_enabled and tariff_price is not None:
+        # >>> WIJZIGING: require both enabled tariff awareness and a configured sensor.
+        # A temporarily unavailable sensor simply yields no tariff-driven mode change.
+        if self._tariff_enabled and self._tariff_price and tariff_price is not None:
             await self._maybe_switch_mode_for_tariff(tariff_price, now)
+        # <<< EINDE WIJZIGING
 
         # If limiter is OFF or mode is OFF, keep things at 100% and bail.
         if not self._enabled or self._mode == Mode.OFF:
@@ -548,8 +553,16 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         return self._voltage_warning_active
 
     async def _maybe_switch_mode_for_tariff(self, price: float, now: float) -> None:
-        if self._user_mode_override and self._mode == Mode.MANUAL:
+        # >>> WIJZIGING: respecteer iedere handmatig gekozen modus.
+        if self._user_mode_override:
             return  # respect manual override
+        # <<< EINDE WIJZIGING
+
+        # >>> WIJZIGING: evaluate all three tariff bands from NORMAL/WIDE/NEGATIVE_PRICE.
+        # Do not let tariff automation overwrite other operating modes such as VACATION.
+        tariff_modes = (Mode.NORMAL, Mode.WIDE, Mode.NEGATIVE_PRICE)
+        if self._mode not in tariff_modes:
+            return
 
         if price < self._tariff_negative_threshold:
             triggered = self._negative_price_flag.update(True, now)
@@ -558,11 +571,14 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
                 self._mode = Mode.NEGATIVE_PRICE
         else:
             self._negative_price_flag.reset()
-            if self._mode == Mode.NEGATIVE_PRICE:
-                if price > self._tariff_high_threshold:
+            if price > self._tariff_high_threshold:
+                if self._mode != Mode.WIDE:
+                    _LOGGER.info("High price (%s €) — switching to wide mode", price)
                     self._mode = Mode.WIDE
-                else:
-                    self._mode = Mode.NORMAL
+            elif self._mode in (Mode.NEGATIVE_PRICE, Mode.WIDE):
+                _LOGGER.info("Price (%s €) in normal band — switching to normal mode", price)
+                self._mode = Mode.NORMAL
+        # <<< EINDE WIJZIGING
 
     async def _handle_sensor_loss(self) -> None:
         """Sensor unavailable beyond grace period — reset to F312 fallback limit."""
