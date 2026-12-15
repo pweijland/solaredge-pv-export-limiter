@@ -116,7 +116,7 @@ CONF_GRID_IMPORT: Final = "grid_import_entity"
 CONF_GRID_EXPORT: Final = "grid_export_entity"
 CONF_GRID_VOLTAGE: Final = "grid_voltage_entity"
 CONF_TARIFF_PRICE: Final = "tariff_price_entity"
-
+CONF_BATTERY_POWER: Final = "battery_power_entity"
 CONF_INVERTER_NOMINAL_W: Final = "inverter_nominal_w"
 CONF_UPDATE_INTERVAL_S: Final = "update_interval_s"
 CONF_SMOOTHING_WINDOW_S: Final = "smoothing_window_s"

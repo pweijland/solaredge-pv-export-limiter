@@ -35,6 +35,7 @@ from .const import (
 #    ANOMALY_EXPORT_THRESHOLD_W,
 #    ANOMALY_PV_MIN_W,
     ANOMALY_MARGIN_W,
+    CONF_BATTERY_POWER,
     # <<< NIEUW
     CONF_ENABLED_AT_START,
     CONF_GRID_EXPORT,
@@ -157,6 +158,7 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         self._grid_export = merged[CONF_GRID_EXPORT]
         self._grid_voltage = merged.get(CONF_GRID_VOLTAGE)
         self._tariff_price = merged.get(CONF_TARIFF_PRICE)
+        self._battery_power_entity = merged.get(CONF_BATTERY_POWER)
         self._notify_target = merged.get(CONF_NOTIFY_TARGET)
 
         # Inverter
@@ -365,8 +367,15 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         # Deze sensor is alleen nodig voor anomaliedetectie; bij sensoruitval blijft
         # de normale regeling gewoon functioneren.
         aeg_raw = self._read_power(AEG_POWER_ENTITY_ID)
-        aeg_smooth = (
-            self._smoothing.push("aeg", aeg_raw) if aeg_raw is not None else None
+        aeg_smooth = (self._smoothing.push("aeg", aeg_raw)
+            if aeg_raw is not None else None
+        )
+        # Optional battery sensor: negative power means discharge.
+        # If configured but unavailable, suppress anomaly detection only.
+        battery_raw = (
+            self._read_power(self._battery_power_entity)
+            if self._battery_power_entity
+            else 0.0
         )
         # <<< NIEUW
 
@@ -447,10 +456,12 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
 #        anomaly = self._evaluate_anomaly(export_w=exp_smooth, pv_w=pv_smooth, now=now)
 
         anomaly = self._evaluate_anomaly(
-            export_w=exp_smooth,
-            aeg_w=aeg_smooth,
-            export_limit_w=float(setpoint),
-            now=now,
+        export_w=exp_smooth,
+        aeg_w=aeg_smooth,
+        export_limit_w=float(setpoint),
+        battery_w=battery_raw,
+        battery_configured=bool(self._battery_power_entity),
+        now=now,
         )
         # <<< GEWIJZIGD
 
@@ -494,11 +505,14 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
         export_w: float,
         aeg_w: float | None,
         export_limit_w: float,
+        battery_w: float | None,
+        battery_configured: bool,
         now: float,
     ) -> bool:
+
         # Zonder geldige AEG-meting kunnen we de verwachte export niet betrouwbaar
         # bepalen. Onderdruk daarom alleen de anomaliedetectie; de regeling loopt door.
-        if aeg_w is None:
+        if aeg_w is None or (battery_configured and battery_w is None):
             condition = False
             threshold_w = 0.0
         else:
@@ -507,6 +521,7 @@ class PVExportLimiterCoordinator(DataUpdateCoordinator[PVLimiterState]):
             threshold_w = (
                 max(0.0, export_limit_w)
                 + max(0.0, aeg_w)
+                + max(0.0, -(battery_w or 0.0))
                 + ANOMALY_MARGIN_W
             )
             # <<< GEWIJZIGD

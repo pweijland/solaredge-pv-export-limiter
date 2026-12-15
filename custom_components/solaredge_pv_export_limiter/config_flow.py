@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
 from .calc import detect_inverter_nominal
 from .const import (
     ALL_MODES,
+    CONF_BATTERY_POWER,
     CONF_ENABLED_AT_START,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -240,7 +241,7 @@ class PVExportLimiterConfigFlow(ConfigFlow, domain=DOMAIN):
         """Optional voltage protection and tariff awareness."""
         if user_input is not None:
             # Strip empty strings to None
-            for key in (CONF_GRID_VOLTAGE, CONF_TARIFF_PRICE):
+            for key in (CONF_GRID_VOLTAGE, CONF_TARIFF_PRICE, CONF_BATTERY_POWER):
                 if not user_input.get(key):
                     user_input.pop(key, None)
             self._data.update(user_input)
@@ -252,6 +253,7 @@ class PVExportLimiterConfigFlow(ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
+                vol.Optional(CONF_BATTERY_POWER): _power_entity_selector(),
                 vol.Optional(CONF_GRID_VOLTAGE): _voltage_entity_selector(),
                 vol.Required(
                     CONF_VOLTAGE_PROTECTION_ENABLED, default=False
@@ -362,12 +364,17 @@ class PVExportLimiterOptionsFlow(OptionsFlow):
             tariff_price = user_input.get(CONF_TARIFF_PRICE)
             if tariff_price and not self.hass.states.get(tariff_price):
                 errors[CONF_TARIFF_PRICE] = "entity_not_found"
+            # Validate optional battery power sensor; allow it to be cleared.
+            battery_power = user_input.get(CONF_BATTERY_POWER)
+            if battery_power and not self.hass.states.get(battery_power):
+                errors[CONF_BATTERY_POWER] = "entity_not_found"
             # <<< EINDE WIJZIGING
 
             if not errors:
                 self._options.update(user_input)
                 # >>> WIJZIGING: None overrides any previously saved entity in entry.data.
                 self._options[CONF_TARIFF_PRICE] = tariff_price or None
+                self._options[CONF_BATTERY_POWER] = battery_power or None
                 # <<< EINDE WIJZIGING
                 return await self.async_step_settings()
 
@@ -402,6 +409,10 @@ class PVExportLimiterOptionsFlow(OptionsFlow):
                     CONF_TARIFF_PRICE,
                     description={"suggested_value": merged.get(CONF_TARIFF_PRICE)},
                 ): _energy_price_selector(),
+                vol.Optional(
+                    CONF_BATTERY_POWER,
+                    description={"suggested_value": merged.get(CONF_BATTERY_POWER)},
+                ): _power_entity_selector(),
                 # <<< EINDE WIJZIGING
             }
         )
