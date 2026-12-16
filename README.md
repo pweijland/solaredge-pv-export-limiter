@@ -96,3 +96,17 @@ guide.
 This integration writes to your inverter via Modbus. Misconfiguration could limit your
 PV output below desired levels. The authors take no responsibility for energy lost or
 inverter behavior. Test with the **Off** mode first to verify your sensor selection.
+
+Wijzigingen /pweijland/SolarEdge PV Export Limiter – december 2026
+
+* Maximaal setpoint: verhoogd van 1.000 W naar 4.000 W, passend bij het nominale vermogen van de SolarEdge SE4000H.
+* Tariefsensor selecteerbaar gemaakt: de gebruiker kan zelf de Home Assistant-entiteit voor het actuele energietarief selecteren. Deze bepaalt wanneer het normale of negatieve-prijzensetpoint wordt toegepast.
+* Tweede PV-systeem toegevoegd: ondersteuning voor een tweede, niet-regelbare PV-installatie. De productie hiervan wordt meegenomen in de anomaliedetectie.
+* Batterijsensor toegevoegd: optionele configuratie van het Solis-batterijvermogen. Batterijontlading wordt meegenomen in de anomaliedetectie. Bij een ontbrekende of ongeldige batterijsensor wordt de anomaliedetectie onderdrukt; de normale regeling blijft actief.
+* Anomaliedetectie uitgebreid: bewaakt of de gemeten teruglevering verklaarbaar is uit het ingestelde SolarEdge-exportvermogen, de productie van het tweede PV-systeem en eventuele batterijontlading, met een veiligheidsmarge van 200 W. Dit voorkomt foutieve anomaliedetecties doordat andere energiebronnen extra vermogen aan het net leveren. De anomaliedetectie staat los van de normale vermogensregeling.
+* Regeling gescheiden gehouden: batterijvermogen beïnvloedt niet de berekening van load_w, target_w of target_pct.
+* Dynamische vermogenslimiet (F322): periodieke verversing van de ingestelde waarde, ook wanneer deze niet verandert. De verversingsinterval is afzonderlijk instelbaar van de F310-commandotimeout. F310 en F322 worden via SolarEdge Modbus Multi aangeleverd.
+* Fallback (F312): bij het wegvallen van de dynamische vermogensregeling wordt de ingestelde fallback-vermogenslimiet gebruikt. Als F312 niet beschikbaar is, geldt 100% als terugvalwaarde.
+* Negatieve stroomprijzen: het exportsetpoint wordt 0 W. De SolarEdge blijft het huishoudelijk verbruik en het laden van de batterij ondersteunen, terwijl teruglevering wordt voorkomen.
+
+De wijzigingen zijn opgenomen in de GitHub-fork en overgezet naar de actieve Home Assistant-integratie.
