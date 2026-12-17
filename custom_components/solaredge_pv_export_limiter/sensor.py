@@ -124,7 +124,19 @@ class PVLimiterSensor(PVLimiterBaseEntity, SensorEntity):
         if self.coordinator.data is None:
             return None
         return self.entity_description.value_fn(self.coordinator.data)
+        
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        """Expose configured source entity IDs to the Lovelace card."""
+        if self.entity_description.key != "status":
+            return {}
 
+        return {
+            "tariff_price_entity": self.coordinator._tariff_price,
+            "inverter_ac_power_entity": self.coordinator._inverter_ac_power,
+            "grid_import_entity": self.coordinator._grid_import,
+            "grid_export_entity": self.coordinator._grid_export,
+        }
 
 class PVLimiterCurtailmentEnergy(PVLimiterBaseEntity, SensorEntity):
     """Integrate curtailment power into kWh (Riemann sum, left method)."""

@@ -98,6 +98,28 @@ class PVLimiterCard extends HTMLElement {
     if (!ent || ent.state === "unknown" || ent.state === "unavailable") return fallback;
     return ent.state;
   }
+  
+  _configuredSensorValue(attribute) {
+    const status = this._hass.states[this._e("sensor", "status")];
+    const entityId = status?.attributes?.[attribute];
+
+    if (!entityId) return { value: "—", unit: "" };
+
+    const entity = this._hass.states[entityId];
+
+    if (
+      !entity ||
+      entity.state === "unknown" ||
+      entity.state === "unavailable"
+    ) {
+      return { value: "—", unit: "" };
+    }
+
+    return {
+      value: entity.state,
+      unit: entity.attributes.unit_of_measurement || "",
+    };
+  }
 
   _render() {
     this.innerHTML = html`
@@ -193,8 +215,24 @@ class PVLimiterCard extends HTMLElement {
         : "—";
 
     const tiles = [
-      { label: "PV", value: pvVal, unit: "W" },
-      { label: "Load", value: this._val("sensor", "load"), unit: "W" },
+      { label: "PV Max", value: pvVal, unit: "W" },
+      { label: "Consumption", value: this._val("sensor", "load"), unit: "W" },
+      {
+        label: "Solar Total",
+        ...this._configuredSensorValue("inverter_ac_power_entity"),
+      },
+      {
+        label: "Import",
+        ...this._configuredSensorValue("grid_import_entity"),
+      },
+      {
+        label: "Export",
+        ...this._configuredSensorValue("grid_export_entity"),
+      },
+      {
+        label: "Prijs",
+        ...this._configuredSensorValue("tariff_price_entity"),
+      },
       { label: "Target %", value: this._val("sensor", "target_pct"), unit: "%" },
       { label: "Curtail", value: this._val("sensor", "curtailment_w"), unit: "W" },
       { label: "Status", html: `<span class="pvlim-status-chip" style="background:${chip.color}">${chip.label}</span>` },
