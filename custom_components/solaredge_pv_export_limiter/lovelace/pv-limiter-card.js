@@ -100,7 +100,8 @@ class PVLimiterCard extends HTMLElement {
   }
   
   _configuredSensorValue(attribute) {
-    const status = this._hass.states[this._e("sensor", "status")];
+    const status = this._e("sensor", "status");
+//   const status = this._hass.states[this._e("sensor", "status")];
     const entityId = status?.attributes?.[attribute];
 
     if (!entityId) return { value: "—", unit: "" };
@@ -215,24 +216,12 @@ class PVLimiterCard extends HTMLElement {
         : "—";
 
     const tiles = [
-      { label: "PV Max", value: pvVal, unit: "W" },
+      { label: "PV Limit", value: pvVal, unit: "W" },
       { label: "Consumption", value: this._val("sensor", "load"), unit: "W" },
-      {
-        label: "Solar Total",
-        ...this._configuredSensorValue("inverter_ac_power_entity"),
-      },
-      {
-        label: "Import",
-        ...this._configuredSensorValue("grid_import_entity"),
-      },
-      {
-        label: "Export",
-        ...this._configuredSensorValue("grid_export_entity"),
-      },
-      {
-        label: "Prijs",
-        ...this._configuredSensorValue("tariff_price_entity"),
-      },
+      { label: "Import", ...this._configuredSensorValue("grid_import_entity"), },
+      { label: "Export", ...this._configuredSensorValue("grid_export_entity"), },
+      { label: "Solar Total", ...this._configuredSensorValue("inverter_ac_power_entity"), },
+      { label: "Prijs", ...this._configuredSensorValue("tariff_price_entity"), },
       { label: "Target %", value: this._val("sensor", "target_pct"), unit: "%" },
       { label: "Curtail", value: this._val("sensor", "curtailment_w"), unit: "W" },
       { label: "Status", html: `<span class="pvlim-status-chip" style="background:${chip.color}">${chip.label}</span>` },
@@ -250,10 +239,10 @@ class PVLimiterCard extends HTMLElement {
 
     // Mode buttons
     const currentMode = this._val("select", "mode", "normal");
-    const allModes = ["normal", "vacation", "negative_price", "wide", "manual", "off"];
+    const allModes = ["normal", "negative_price", "wide", "off"];
     const modeLabels = {
-      normal: "Normal", vacation: "Vacation", negative_price: "Neg. price",
-      wide: "Wide", manual: "Manual", off: "Off",
+      normal: "Normal", negative_price: "Neg. price",
+      wide: "Wide", off: "Off",
     };
     this.querySelector(".pvlim-modes").innerHTML = allModes
       .map(
